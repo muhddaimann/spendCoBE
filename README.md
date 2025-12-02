@@ -57,6 +57,43 @@ SpendCo – personal monthly budget & spending companion
 │ ├─ No investment/loan tracking.
 │ ├─
 
+spendCo/
+├─ clients/
+│  ├─ api.ts
+│  └─ auth.ts
+├─ config/
+│  ├─ database.php
+│  └─ mail.php
+├─ controllers/
+│  ├─ authController.php
+│  └─ userController.php
+├─ libs/
+│  └─ PHPMailer/
+│     ├─ Exception.php
+│     ├─ PHPMailer.php
+│     └─ SMTP.php
+├─ middlewares/
+│  └─ authMiddleware.php
+├─ routes/
+│  └─ api.php
+├─ scripts/
+│  └─ db.php
+├─ tables/
+│  ├─ auth_tokens.sql
+│  ├─ budget_categories.sql
+│  ├─ budgets.sql
+│  ├─ email_verifications.sql
+│  ├─ password_resets.sql
+│  ├─ transactions.sql
+│  └─ users.sql
+├─ utils/
+│  └─ mailer.php
+├─ .htaccess
+├─ index.php
+├─ README.md
+└─ reset-password.php
+
+
 
 spendco_prod
 ├─ users

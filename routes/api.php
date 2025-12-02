@@ -9,14 +9,12 @@ require_once __DIR__ . '/../middlewares/authMiddleware.php';
 $request_uri = $_SERVER['REQUEST_URI'];
 $request_method = $_SERVER['REQUEST_METHOD'];
 $path = parse_url($request_uri, PHP_URL_PATH);
-$path = str_replace('/spendCo', '', $path); // Adjust this if your project is in a different subfolder
+$path = str_replace('/spendCo', '', $path);
 
 $database = new Database();
 $db = $database->getConnection();
 
-// Basic router
 switch ($path) {
-    // User routes
     case '/api/users/register':
         if ($request_method == 'POST') {
             $controller = new UserController($db);
@@ -24,7 +22,6 @@ switch ($path) {
         }
         break;
 
-    // Auth routes
     case '/api/auth/login':
         if ($request_method == 'POST') {
             $controller = new AuthController($db);
@@ -35,14 +32,14 @@ switch ($path) {
     case '/api/auth/logout':
         if ($request_method == 'POST') {
             $middleware = new AuthMiddleware($db);
-            $user = $middleware->handle(); // Returns user data or exits with 401
+            $auth_data = $middleware->handle(); // Returns ['user' => ..., 'token' => ...]
             $controller = new AuthController($db);
-            $controller->logout($user);
+            $controller->logout($auth_data['user'], $auth_data['token']);
         }
         break;
 
     case '/api/email/verify':
-        if ($request_method == 'POST') {
+        if ($request_method == 'GET') {
             $controller = new AuthController($db);
             $controller->verifyEmail();
         }
@@ -51,9 +48,9 @@ switch ($path) {
     case '/api/email/resend':
         if ($request_method == 'POST') {
             $middleware = new AuthMiddleware($db);
-            $user = $middleware->handle(); // Returns user data or exits with 401
+            $auth_data = $middleware->handle();
             $controller = new AuthController($db);
-            $controller->resendVerificationEmail($user);
+            $controller->resendVerificationEmail($auth_data['user']);
         }
         break;
 

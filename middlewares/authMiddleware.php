@@ -7,8 +7,30 @@ class AuthMiddleware {
     }
 
     public function handle() {
-        $auth_header = $_SERVER['HTTP_AUTHORIZATION'] ?? '';
-        $token = str_replace('Bearer ', '', $auth_header);
+        $auth_header = null;
+        
+        // Check for the Authorization header from different sources
+        if (isset($_SERVER['HTTP_AUTHORIZATION'])) {
+            $auth_header = $_SERVER['HTTP_AUTHORIZATION'];
+        } elseif (function_exists('getallheaders')) {
+            $headers = getallheaders();
+            $auth_header = $headers['Authorization'] ?? null;
+        }
+
+        if (!$auth_header) {
+            http_response_code(401);
+            echo json_encode(["message" => "Authorization header not found."]);
+            exit();
+        }
+
+        // Check if the token is in the 'Bearer' format
+        if (preg_match('/Bearer\s(\S+)/i', $auth_header, $matches)) {
+            $token = $matches[1];
+        } else {
+            http_response_code(401);
+            echo json_encode(["message" => "Invalid token format. Must be 'Bearer <token>'."]);
+            exit();
+        }
 
         if ($token) {
             $query = "SELECT u.id, u.username, u.email, u.email_verified_at 
@@ -22,14 +44,15 @@ class AuthMiddleware {
             $result = $stmt->get_result();
             
             if ($result->num_rows == 1) {
-                return $result->fetch_assoc(); // Return user data
+                $user = $result->fetch_assoc();
+                return ['user' => $user, 'token' => $token]; // Return user data and token
             }
         }
         
-        // If token is invalid or not provided
+        // If token is invalid, expired, or not found
         http_response_code(401);
-        echo json_encode(["message" => "Unauthorized"]);
-        exit(); // Stop script execution
+        echo json_encode(["message" => "Unauthorized: Invalid or expired token."]);
+        exit();
     }
 }
 ?>

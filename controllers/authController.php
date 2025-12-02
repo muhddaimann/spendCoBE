@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/../utils/mailer.php';
 
 class AuthController {
     private $conn;
@@ -70,33 +71,29 @@ class AuthController {
         }
     }
 
-    public function logout($user) {
-        $auth_header = $_SERVER['HTTP_AUTHORIZATION'] ?? '';
-        $token = str_replace('Bearer ', '', $auth_header);
-
+    public function logout($user, $token) {
         if($token && $user){
             $query = "DELETE FROM auth_tokens WHERE token = ? AND user_id = ?";
             $stmt = $this->conn->prepare($query);
             $stmt->bind_param("si", $token, $user['id']);
-            if($stmt->execute()){
+            if($stmt->execute() && $stmt->affected_rows > 0){
                 http_response_code(200);
                 echo json_encode(["message" => "Logged out successfully."]);
             } else {
                 http_response_code(500);
-                echo json_encode(["message" => "Failed to logout."]);
+                echo json_encode(["message" => "Failed to logout. Token may have already been invalidated."]);
             }
             $stmt->close();
         } else {
+            // This case should theoretically not be reached if middleware is working
             http_response_code(401);
             echo json_encode(["message" => "Not authorized."]);
         }
     }
 
     public function verifyEmail() {
-        $data = json_decode(file_get_contents("php://input"));
-
-        if (!empty($data->token)) {
-            $token = $data->token;
+        if (!empty($_GET['token'])) {
+            $token = $_GET['token'];
 
             // Find token
             $query = "SELECT id, user_id, expires_at FROM email_verifications WHERE token = ? AND expires_at > NOW()";
@@ -162,15 +159,23 @@ class AuthController {
         
         if($stmt->execute()){
             $stmt->close();
-            // In a real app, you would send an email here
-            http_response_code(200);
-            echo json_encode(["message" => "Verification email sent."]);
-            return true;
+            
+            // Send the email using the new template-based mailer
+            $subject = "Verify your email for SpendCo";
+            $verification_link = "http://localhost/spendCo/assets/verify-email.php?token=" . $token;
+
+            if (Mailer::send($user['email'], $subject, $verification_link, 'verification')) {
+                http_response_code(200);
+                echo json_encode(["message" => "A new verification email has been sent."]);
+            } else {
+                http_response_code(500);
+                echo json_encode(["message" => "Failed to send verification email."]);
+            }
+            return;
         }
 
         http_response_code(500);
-        echo json_encode(["message" => "Failed to send verification email."]);
-        return false;
+        echo json_encode(["message" => "Failed to create verification token."]);
     }
 
 
@@ -182,7 +187,7 @@ class AuthController {
             $email = $data->email;
 
             // Find user by email
-            $query = "SELECT id FROM users WHERE email = ?";
+            $query = "SELECT id, email FROM users WHERE email = ?";
             $stmt = $this->conn->prepare($query);
             $stmt->bind_param("s", $email);
             $stmt->execute();
@@ -191,6 +196,7 @@ class AuthController {
             if ($result->num_rows == 1) {
                 $user = $result->fetch_assoc();
                 $user_id = $user['id'];
+                $user_email = $user['email'];
                 $stmt->close();
 
                 // Create password reset token
@@ -203,19 +209,19 @@ class AuthController {
                 
                 if($insert_stmt->execute()){
                     $insert_stmt->close();
-                    // In a real app, you would send an email here with the $token
-                    http_response_code(200);
-                    echo json_encode(["message" => "Password reset link has been sent to your email."]);
-                } else {
-                    http_response_code(500);
-                    echo json_encode(["message" => "Failed to create password reset token."]);
+                    
+                    // Send the email using the new template-based mailer
+                    $subject = "Password Reset Request for SpendCo";
+                    $reset_link = "http://localhost/spendCo/assets/reset-password.php?token=" . $token;
+                    
+                    Mailer::send($user_email, $subject, $reset_link, 'password_reset');
                 }
-
-            } else {
-                // Still return a success message to prevent user enumeration
-                http_response_code(200);
-                echo json_encode(["message" => "If an account with that email exists, a password reset link has been sent."]);
             }
+            
+            // Always return a success message to prevent user enumeration
+            http_response_code(200);
+            echo json_encode(["message" => "If an account with that email exists, a password reset link has been sent."]);
+
         } else {
             http_response_code(400);
             echo json_encode(["message" => "Email is required."]);

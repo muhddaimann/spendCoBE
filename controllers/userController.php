@@ -1,4 +1,6 @@
 <?php
+require_once __DIR__ . '/../utils/mailer.php';
+
 class UserController {
     private $conn;
     private $table_name = "users";
@@ -47,11 +49,15 @@ class UserController {
                 $user_id = $stmt->insert_id;
                 $stmt->close();
 
-                // Generate verification token
-                $this->createVerificationToken($user_id);
+                // Generate and send verification token
+                if ($this->createAndSendVerificationToken($user_id, $email)) {
+                    http_response_code(201);
+                    echo json_encode(["message" => "User was created. A verification email has been sent."]);
+                } else {
+                    http_response_code(201); // User is still created, but email failed
+                    echo json_encode(["message" => "User was created, but failed to send verification email."]);
+                }
 
-                http_response_code(201);
-                echo json_encode(["message" => "User was created. Please verify your email."]);
             } else {
                 http_response_code(503);
                 echo json_encode(["message" => "Unable to create user."]);
@@ -62,7 +68,7 @@ class UserController {
         }
     }
 
-    private function createVerificationToken($user_id) {
+    private function createAndSendVerificationToken($user_id, $email) {
         $token = bin2hex(random_bytes(50));
         $expires = date('Y-m-d H:i:s', strtotime('+1 hour'));
 
@@ -71,10 +77,13 @@ class UserController {
         $stmt->bind_param("iss", $user_id, $token, $expires);
         
         if($stmt->execute()){
-            // In a real app, you would send an email here
-            // mail($email, "Verify your email", "Verification token: " . $token);
             $stmt->close();
-            return true;
+            
+            // Send the email using the new template-based mailer
+            $subject = "Verify your email for SpendCo";
+            $verification_link = "http://localhost/spendCo/assets/verify-email.php?token=" . $token;
+            
+            return Mailer::send($email, $subject, $verification_link, 'verification');
         }
 
         $stmt->close();
