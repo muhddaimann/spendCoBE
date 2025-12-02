@@ -14,8 +14,6 @@ class AuthController {
         if (!empty($data->login) && !empty($data->password)) {
             $login = $data->login;
             $password = $data->password;
-
-            // Find user by username or email
             $query = "SELECT id, username, password, email_verified_at FROM users WHERE username = ? OR email = ?";
             $stmt = $this->conn->prepare($query);
             $stmt->bind_param("ss", $login, $login);
@@ -26,17 +24,6 @@ class AuthController {
                 $user = $result->fetch_assoc();
 
                 if (password_verify($password, $user['password'])) {
-                    // Check if email is verified
-                    // For now, allow login without verification, but you might want to enforce it
-                    /*
-                    if($user['email_verified_at'] == null){
-                        http_response_code(403);
-                        echo json_encode(["message" => "Please verify your email before logging in."]);
-                        return;
-                    }
-                    */
-
-                    // Create auth token
                     $token = bin2hex(random_bytes(50));
                     $expires = date('Y-m-d H:i:s', strtotime('+24 hours'));
                     

@@ -22,6 +22,30 @@ switch ($path) {
         }
         break;
 
+    case '/api/users/me':
+        $middleware = new AuthMiddleware($db);
+        $auth_data = $middleware->handle();
+        $controller = new UserController($db);
+
+        if ($request_method == 'GET') {
+            $controller->getMe($auth_data['user']);
+        } elseif ($request_method == 'PATCH') {
+            $controller->updateMe($auth_data['user']);
+        } else {
+            http_response_code(405);
+            echo json_encode(["message" => "Method not allowed."]);
+        }
+        break;
+
+    case '/api/users':
+        if ($request_method == 'GET') {
+            $middleware = new AuthMiddleware($db);
+            $middleware->handle(); // Protect the route
+            $controller = new UserController($db);
+            $controller->getAllUsers();
+        }
+        break;
+
     case '/api/auth/login':
         if ($request_method == 'POST') {
             $controller = new AuthController($db);
@@ -32,7 +56,7 @@ switch ($path) {
     case '/api/auth/logout':
         if ($request_method == 'POST') {
             $middleware = new AuthMiddleware($db);
-            $auth_data = $middleware->handle(); // Returns ['user' => ..., 'token' => ...]
+            $auth_data = $middleware->handle();
             $controller = new AuthController($db);
             $controller->logout($auth_data['user'], $auth_data['token']);
         }

@@ -32,6 +32,21 @@ SpendCo – personal monthly budget & spending companion
 │ │ ├─ See all spending vs budget in one glance.
 │ │ ├─ Keep essentials safe, control impulse buys.
 │ │ ├─ Build a simple habit they can actually stick to.
+│ ├─ User Story
+│ │ ├─ User registers, verifies email, and logs in so their data is secure.
+│ │ ├─ User goes through onboarding (currency, salary date, main categories).
+│ │ ├─ User lands on “This month” screen and sees: “You’ve spent RM X this month” from transactions.
+│ │ ├─ User is asked: “Do you want to set a monthly budget?” with two paths:
+│ │ │ ├─ Path A – user sets monthly budget (total + by category).
+│ │ │ │ ├─ Home shows budget vs spent vs remaining in one glance.
+│ │ │ │ ├─ User gets gentle warnings when close to limit or overspending.
+│ │ │ ├─ Path B – user skips budget for now.
+│ │ │ │ ├─ Home still shows “You’ve spent RM X this month” and simple breakdown.
+│ │ │ │ ├─ App occasionally nudges: “Want to lock in a budget so you don’t overshoot?”
+│ │ ├─ User can later enable or edit monthly budget from Settings / Budget screen.
+
+
+
 ├─ Core Jobs-to-be-Done
 │ ├─ Plan — Set a monthly budget and split by simple categories.
 │ ├─ Track — Log daily/weekly spending quickly (no complex form).
@@ -56,43 +71,6 @@ SpendCo – personal monthly budget & spending companion
 │ ├─ No splitting bills / fronts / reimbursements (that’s Klek-type app).
 │ ├─ No investment/loan tracking.
 │ ├─
-
-spendCo/
-├─ clients/
-│  ├─ api.ts
-│  └─ auth.ts
-├─ config/
-│  ├─ database.php
-│  └─ mail.php
-├─ controllers/
-│  ├─ authController.php
-│  └─ userController.php
-├─ libs/
-│  └─ PHPMailer/
-│     ├─ Exception.php
-│     ├─ PHPMailer.php
-│     └─ SMTP.php
-├─ middlewares/
-│  └─ authMiddleware.php
-├─ routes/
-│  └─ api.php
-├─ scripts/
-│  └─ db.php
-├─ tables/
-│  ├─ auth_tokens.sql
-│  ├─ budget_categories.sql
-│  ├─ budgets.sql
-│  ├─ email_verifications.sql
-│  ├─ password_resets.sql
-│  ├─ transactions.sql
-│  └─ users.sql
-├─ utils/
-│  └─ mailer.php
-├─ .htaccess
-├─ index.php
-├─ README.md
-└─ reset-password.php
-
 
 
 spendco_prod

@@ -89,5 +89,67 @@ class UserController {
         $stmt->close();
         return false;
     }
+
+    public function getMe($user) {
+        // The user object is passed directly from the middleware
+        // We can fetch fresh data from DB if needed, but for this, it's not strictly necessary
+        // However, it's good practice to prevent stale data.
+        $query = "SELECT id, username, email, nickname, created_at, updated_at, email_verified_at FROM " . $this->table_name . " WHERE id = ?";
+        $stmt = $this->conn->prepare($query);
+        $stmt->bind_param("i", $user['id']);
+        $stmt->execute();
+        $result = $stmt->get_result();
+        $user_data = $result->fetch_assoc();
+        $stmt->close();
+
+        if ($user_data) {
+            http_response_code(200);
+            echo json_encode($user_data);
+        } else {
+            http_response_code(404);
+            echo json_encode(["message" => "User not found."]);
+        }
+    }
+
+    public function updateMe($user) {
+        $data = json_decode(file_get_contents("php://input"));
+
+        if (empty($data) || empty($data->nickname)) {
+            http_response_code(400);
+            echo json_encode(["message" => "Nickname is required."]);
+            return;
+        }
+
+        $nickname = htmlspecialchars(strip_tags($data->nickname));
+
+        $query = "UPDATE " . $this->table_name . " SET nickname = ? WHERE id = ?";
+        $stmt = $this->conn->prepare($query);
+        $stmt->bind_param("si", $nickname, $user['id']);
+
+        if ($stmt->execute()) {
+            http_response_code(200);
+            echo json_encode(["message" => "Profile updated successfully."]);
+        } else {
+            http_response_code(503);
+            echo json_encode(["message" => "Unable to update profile."]);
+        }
+        $stmt->close();
+    }
+
+    public function getAllUsers() {
+        $query = "SELECT id, username, email, nickname, created_at FROM " . $this->table_name;
+        $stmt = $this->conn->prepare($query);
+        $stmt->execute();
+        $result = $stmt->get_result();
+
+        $users_arr = [];
+        while ($row = $result->fetch_assoc()) {
+            $users_arr[] = $row;
+        }
+        $stmt->close();
+
+        http_response_code(200);
+        echo json_encode($users_arr);
+    }
 }
 ?>
