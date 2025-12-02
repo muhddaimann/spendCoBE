@@ -1,55 +1,35 @@
 <?php
+class AuthMiddleware {
+    private $conn;
 
-function authenticate(): int
-{
-    $authHeader = getAuthHeader();
-    if (!$authHeader || stripos($authHeader, 'Bearer ') !== 0) {
-        http_response_code(401);
-        echo json_encode(['error' => 'Missing token']);
-        exit;
+    public function __construct($db) {
+        $this->conn = $db;
     }
 
-    $token = substr($authHeader, 7);
+    public function handle() {
+        $auth_header = $_SERVER['HTTP_AUTHORIZATION'] ?? '';
+        $token = str_replace('Bearer ', '', $auth_header);
 
-    $pdo = db();
-    $stmt = $pdo->prepare('
-        SELECT user_id
-        FROM auth_tokens
-        WHERE token = :token
-          AND revoked_at IS NULL
-          AND expires_at > NOW()
-    ');
-    $stmt->execute([':token' => $token]);
-    $result = $stmt->fetch(PDO::FETCH_ASSOC);
-
-    if (!$result) {
-        http_response_code(401);
-        echo json_encode(['error' => 'Invalid or expired token']);
-        exit;
-    }
-
-    return (int) $result['user_id'];
-}
-
-function getAuthHeader(): ?string
-{
-    if (function_exists('getallheaders')) {
-        $headers = getallheaders();
-        if (isset($headers['Authorization'])) {
-            return $headers['Authorization'];
+        if ($token) {
+            $query = "SELECT u.id, u.username, u.email, u.email_verified_at 
+                      FROM users u
+                      JOIN auth_tokens at ON u.id = at.user_id
+                      WHERE at.token = ? AND at.expires_at > NOW()";
+            
+            $stmt = $this->conn->prepare($query);
+            $stmt->bind_param("s", $token);
+            $stmt->execute();
+            $result = $stmt->get_result();
+            
+            if ($result->num_rows == 1) {
+                return $result->fetch_assoc(); // Return user data
+            }
         }
-        if (isset($headers['authorization'])) {
-            return $headers['authorization'];
-        }
+        
+        // If token is invalid or not provided
+        http_response_code(401);
+        echo json_encode(["message" => "Unauthorized"]);
+        exit(); // Stop script execution
     }
-
-    if (isset($_SERVER['HTTP_AUTHORIZATION'])) {
-        return $_SERVER['HTTP_AUTHORIZATION'];
-    }
-
-    if (isset($_SERVER['REDIRECT_HTTP_AUTHORIZATION'])) {
-        return $_SERVER['REDIRECT_HTTP_AUTHORIZATION'];
-    }
-
-    return null;
 }
+?>

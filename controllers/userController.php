@@ -1,75 +1,84 @@
 <?php
+class UserController {
+    private $conn;
+    private $table_name = "users";
 
-require_once __DIR__ . '/../middlewares/authMiddleware.php';
-
-class UserController
-{
-    public static function index()
-    {
-        $pdo = db();
-        $stmt = $pdo->query('SELECT id, username, email, created_at FROM users');
-        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
-        echo json_encode($rows);
+    public function __construct($db) {
+        $this->conn = $db;
     }
 
-    public static function register()
-    {
-        $pdo = db();
-        $body = json_decode(file_get_contents('php://input'), true);
+    public function register() {
+        $data = json_decode(file_get_contents("php://input"));
 
-        $username = trim($body['username'] ?? '');
-        $email = trim($body['email'] ?? '');
-        $password = $body['password'] ?? '';
+        if (
+            !empty($data) &&
+            !empty($data->username) &&
+            !empty($data->email) &&
+            !empty($data->password)
+        ) {
+            // Check if user exists
+            $find_user_query = "SELECT id FROM " . $this->table_name . " WHERE username = ? OR email = ?";
+            $stmt = $this->conn->prepare($find_user_query);
+            $stmt->bind_param("ss", $data->username, $data->email);
+            $stmt->execute();
+            $stmt->store_result();
 
-        if ($username === '' || $password === '') {
-            http_response_code(422);
-            echo json_encode(['error' => 'Username and password are required']);
-            return;
-        }
+            if ($stmt->num_rows > 0) {
+                http_response_code(409); // Conflict
+                echo json_encode(["message" => "User already exists."]);
+                return;
+            }
+            $stmt->close();
 
-        $hash = password_hash($password, PASSWORD_DEFAULT);
+            // Hash password
+            $password_hash = password_hash($data->password, PASSWORD_BCRYPT);
 
-        $stmt = $pdo->prepare('INSERT INTO users (username, email, password_hash) VALUES (:u, :e, :p)');
-        try {
-            $stmt->execute([
-                ':u' => $username,
-                ':e' => $email !== '' ? $email : null,
-                ':p' => $hash,
-            ]);
-        } catch (PDOException $e) {
+            $query = "INSERT INTO " . $this->table_name . " (username, email, password, nickname) VALUES (?, ?, ?, ?)";
+            $stmt = $this->conn->prepare($query);
+
+            // Sanitize
+            $username = htmlspecialchars(strip_tags($data->username));
+            $email = htmlspecialchars(strip_tags($data->email));
+            $nickname = isset($data->nickname) ? htmlspecialchars(strip_tags($data->nickname)) : $username;
+
+            $stmt->bind_param("ssss", $username, $email, $password_hash, $nickname);
+
+            if ($stmt->execute()) {
+                $user_id = $stmt->insert_id;
+                $stmt->close();
+
+                // Generate verification token
+                $this->createVerificationToken($user_id);
+
+                http_response_code(201);
+                echo json_encode(["message" => "User was created. Please verify your email."]);
+            } else {
+                http_response_code(503);
+                echo json_encode(["message" => "Unable to create user."]);
+            }
+        } else {
             http_response_code(400);
-            echo json_encode(['error' => 'Username already exists']);
-            return;
+            echo json_encode(["message" => "Unable to create user. Data is incomplete."]);
         }
-
-        http_response_code(201);
-        echo json_encode([
-            'id' => $pdo->lastInsertId(),
-            'username' => $username,
-            'email' => $email !== '' ? $email : null,
-        ]);
     }
 
-    public static function updateNickname()
-    {
-        $userId = authenticate();
-        $body = json_decode(file_get_contents('php://input'), true);
-        $nickname = trim($body['nickname'] ?? '');
+    private function createVerificationToken($user_id) {
+        $token = bin2hex(random_bytes(50));
+        $expires = date('Y-m-d H:i:s', strtotime('+1 hour'));
 
-        $pdo = db();
-        $stmt = $pdo->prepare('UPDATE users SET nickname = :nickname WHERE id = :id');
-        $stmt->execute([
-            ':nickname' => $nickname,
-            ':id' => $userId,
-        ]);
+        $query = "INSERT INTO email_verifications (user_id, token, expires_at) VALUES (?, ?, ?)";
+        $stmt = $this->conn->prepare($query);
+        $stmt->bind_param("iss", $user_id, $token, $expires);
+        
+        if($stmt->execute()){
+            // In a real app, you would send an email here
+            // mail($email, "Verify your email", "Verification token: " . $token);
+            $stmt->close();
+            return true;
+        }
 
-        $stmt = $pdo->prepare('SELECT id, username, email, nickname, created_at FROM users WHERE id = :id');
-        $stmt->execute([':id' => $userId]);
-        $user = $stmt->fetch(PDO::FETCH_ASSOC);
-
-        echo json_encode([
-            'message' => 'Nickname updated successfully',
-            'user' => $user,
-        ]);
+        $stmt->close();
+        return false;
     }
 }
+?>

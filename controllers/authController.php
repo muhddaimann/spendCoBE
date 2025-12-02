@@ -1,118 +1,280 @@
 <?php
 
-class AuthController
-{
-    protected static function createTokenForUser(int $userId): array
-    {
-        $pdo = db();
+class AuthController {
+    private $conn;
 
-        $token = bin2hex(random_bytes(32));
-        $expiresAt = (new DateTime('+7 days'))->format('Y-m-d H:i:s');
-
-        $stmt = $pdo->prepare('
-            INSERT INTO auth_tokens (user_id, token, expires_at)
-            VALUES (:user_id, :token, :expires_at)
-        ');
-        $stmt->execute([
-            ':user_id' => $userId,
-            ':token' => $token,
-            ':expires_at' => $expiresAt,
-        ]);
-
-        return [
-            'token' => $token,
-            'expiresAt' => strtotime($expiresAt) * 1000,
-        ];
+    public function __construct($db) {
+        $this->conn = $db;
     }
 
-    protected static function getAuthHeader(): ?string
-    {
-        if (function_exists('getallheaders')) {
-            $headers = getallheaders();
-            if (isset($headers['Authorization'])) {
-                return $headers['Authorization'];
+    public function login() {
+        $data = json_decode(file_get_contents("php://input"));
+
+        if (!empty($data->login) && !empty($data->password)) {
+            $login = $data->login;
+            $password = $data->password;
+
+            // Find user by username or email
+            $query = "SELECT id, username, password, email_verified_at FROM users WHERE username = ? OR email = ?";
+            $stmt = $this->conn->prepare($query);
+            $stmt->bind_param("ss", $login, $login);
+            $stmt->execute();
+            $result = $stmt->get_result();
+            
+            if ($result->num_rows == 1) {
+                $user = $result->fetch_assoc();
+
+                if (password_verify($password, $user['password'])) {
+                    // Check if email is verified
+                    // For now, allow login without verification, but you might want to enforce it
+                    /*
+                    if($user['email_verified_at'] == null){
+                        http_response_code(403);
+                        echo json_encode(["message" => "Please verify your email before logging in."]);
+                        return;
+                    }
+                    */
+
+                    // Create auth token
+                    $token = bin2hex(random_bytes(50));
+                    $expires = date('Y-m-d H:i:s', strtotime('+24 hours'));
+                    
+                    $insert_token_query = "INSERT INTO auth_tokens (user_id, token, expires_at) VALUES (?, ?, ?)";
+                    $token_stmt = $this->conn->prepare($insert_token_query);
+                    $token_stmt->bind_param("iss", $user['id'], $token, $expires);
+                    
+                    if($token_stmt->execute()){
+                        http_response_code(200);
+                        echo json_encode([
+                            "message" => "Successful login.",
+                            "token" => $token
+                        ]);
+                    } else {
+                        http_response_code(500);
+                        echo json_encode(["message" => "Failed to create session."]);
+                    }
+                    $token_stmt->close();
+
+                } else {
+                    http_response_code(401);
+                    echo json_encode(["message" => "Invalid credentials."]);
+                }
+            } else {
+                http_response_code(404);
+                echo json_encode(["message" => "User not found."]);
             }
-            if (isset($headers['authorization'])) {
-                return $headers['authorization'];
+            $stmt->close();
+        } else {
+            http_response_code(400);
+            echo json_encode(["message" => "Login data is incomplete."]);
+        }
+    }
+
+    public function logout($user) {
+        $auth_header = $_SERVER['HTTP_AUTHORIZATION'] ?? '';
+        $token = str_replace('Bearer ', '', $auth_header);
+
+        if($token && $user){
+            $query = "DELETE FROM auth_tokens WHERE token = ? AND user_id = ?";
+            $stmt = $this->conn->prepare($query);
+            $stmt->bind_param("si", $token, $user['id']);
+            if($stmt->execute()){
+                http_response_code(200);
+                echo json_encode(["message" => "Logged out successfully."]);
+            } else {
+                http_response_code(500);
+                echo json_encode(["message" => "Failed to logout."]);
             }
-        }
-
-        if (isset($_SERVER['HTTP_AUTHORIZATION'])) {
-            return $_SERVER['HTTP_AUTHORIZATION'];
-        }
-
-        if (isset($_SERVER['REDIRECT_HTTP_AUTHORIZATION'])) {
-            return $_SERVER['REDIRECT_HTTP_AUTHORIZATION'];
-        }
-
-        return null;
-    }
-
-    public static function login()
-    {
-        $pdo = db();
-        $body = json_decode(file_get_contents('php://input'), true);
-
-        $username = trim($body['username'] ?? '');
-        $password = $body['password'] ?? '';
-
-        if ($username === '' || $password === '') {
-            http_response_code(422);
-            echo json_encode(['error' => 'Username and password are required']);
-            return;
-        }
-
-        $stmt = $pdo->prepare('SELECT * FROM users WHERE username = :u LIMIT 1');
-        $stmt->execute([':u' => $username]);
-        $user = $stmt->fetch(PDO::FETCH_ASSOC);
-
-        if (!$user || !password_verify($password, $user['password_hash'])) {
+            $stmt->close();
+        } else {
             http_response_code(401);
-            echo json_encode(['error' => 'Invalid credentials']);
+            echo json_encode(["message" => "Not authorized."]);
+        }
+    }
+
+    public function verifyEmail() {
+        $data = json_decode(file_get_contents("php://input"));
+
+        if (!empty($data->token)) {
+            $token = $data->token;
+
+            // Find token
+            $query = "SELECT id, user_id, expires_at FROM email_verifications WHERE token = ? AND expires_at > NOW()";
+            $stmt = $this->conn->prepare($query);
+            $stmt->bind_param("s", $token);
+            $stmt->execute();
+            $result = $stmt->get_result();
+
+            if ($result->num_rows == 1) {
+                $verification = $result->fetch_assoc();
+                $user_id = $verification['user_id'];
+                $verification_id = $verification['id'];
+                $stmt->close();
+
+                // Update user's verification status
+                $update_query = "UPDATE users SET email_verified_at = NOW() WHERE id = ?";
+                $update_stmt = $this->conn->prepare($update_query);
+                $update_stmt->bind_param("i", $user_id);
+                
+                if($update_stmt->execute()){
+                    $update_stmt->close();
+
+                    // Delete the token
+                    $delete_query = "DELETE FROM email_verifications WHERE id = ?";
+                    $delete_stmt = $this->conn->prepare($delete_query);
+                    $delete_stmt->bind_param("i", $verification_id);
+                    $delete_stmt->execute();
+                    $delete_stmt->close();
+
+                    http_response_code(200);
+                    echo json_encode(["message" => "Email verified successfully."]);
+
+                } else {
+                    http_response_code(500);
+                    echo json_encode(["message" => "Failed to update user status."]);
+                }
+
+            } else {
+                http_response_code(400);
+                echo json_encode(["message" => "Invalid or expired token."]);
+            }
+        } else {
+            http_response_code(400);
+            echo json_encode(["message" => "Token is required."]);
+        }
+    }
+
+    public function resendVerificationEmail($user) {
+        // Check if email is already verified
+        if (!empty($user['email_verified_at'])) {
+            http_response_code(400);
+            echo json_encode(["message" => "Email is already verified."]);
             return;
         }
 
-        $tokenData = self::createTokenForUser((int) $user['id']);
+        // Create a new verification token
+        $token = bin2hex(random_bytes(50));
+        $expires = date('Y-m-d H:i:s', strtotime('+1 hour'));
 
-        echo json_encode([
-            'token' => $tokenData['token'],
-            'expiresAt' => $tokenData['expiresAt'],
-            'user' => [
-                'id' => (int) $user['id'],
-                'username' => $user['username'],
-                'email' => $user['email'],
-            ],
-        ]);
-    }
-
-    public static function logout()
-    {
-        $pdo = db();
-
-        $authHeader = self::getAuthHeader();
-        if (!$authHeader || stripos($authHeader, 'Bearer ') !== 0) {
-            http_response_code(401);
-            echo json_encode(['error' => 'Missing token']);
-            return;
+        $query = "INSERT INTO email_verifications (user_id, token, expires_at) VALUES (?, ?, ?)";
+        $stmt = $this->conn->prepare($query);
+        $stmt->bind_param("iss", $user['id'], $token, $expires);
+        
+        if($stmt->execute()){
+            $stmt->close();
+            // In a real app, you would send an email here
+            http_response_code(200);
+            echo json_encode(["message" => "Verification email sent."]);
+            return true;
         }
 
-        $token = substr($authHeader, 7);
-
-        $stmt = $pdo->prepare('
-            UPDATE auth_tokens
-            SET revoked_at = NOW()
-            WHERE token = :token AND revoked_at IS NULL
-        ');
-        $stmt->execute([':token' => $token]);
-
-        echo json_encode(['status' => 'logged_out']);
+        http_response_code(500);
+        echo json_encode(["message" => "Failed to send verification email."]);
+        return false;
     }
 
-    public static function tokens()
-    {
-        $pdo = db();
-        $stmt = $pdo->query('SELECT id, user_id, token, created_at, expires_at, revoked_at FROM auth_tokens ORDER BY created_at DESC LIMIT 50');
-        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
-        echo json_encode($rows);
+
+
+    public function forgotPassword() {
+        $data = json_decode(file_get_contents("php://input"));
+
+        if (!empty($data->email)) {
+            $email = $data->email;
+
+            // Find user by email
+            $query = "SELECT id FROM users WHERE email = ?";
+            $stmt = $this->conn->prepare($query);
+            $stmt->bind_param("s", $email);
+            $stmt->execute();
+            $result = $stmt->get_result();
+
+            if ($result->num_rows == 1) {
+                $user = $result->fetch_assoc();
+                $user_id = $user['id'];
+                $stmt->close();
+
+                // Create password reset token
+                $token = bin2hex(random_bytes(50));
+                $expires = date('Y-m-d H:i:s', strtotime('+1 hour'));
+
+                $insert_query = "INSERT INTO password_resets (user_id, token, expires_at) VALUES (?, ?, ?)";
+                $insert_stmt = $this->conn->prepare($insert_query);
+                $insert_stmt->bind_param("iss", $user_id, $token, $expires);
+                
+                if($insert_stmt->execute()){
+                    $insert_stmt->close();
+                    // In a real app, you would send an email here with the $token
+                    http_response_code(200);
+                    echo json_encode(["message" => "Password reset link has been sent to your email."]);
+                } else {
+                    http_response_code(500);
+                    echo json_encode(["message" => "Failed to create password reset token."]);
+                }
+
+            } else {
+                // Still return a success message to prevent user enumeration
+                http_response_code(200);
+                echo json_encode(["message" => "If an account with that email exists, a password reset link has been sent."]);
+            }
+        } else {
+            http_response_code(400);
+            echo json_encode(["message" => "Email is required."]);
+        }
+    }
+
+    public function resetPassword() {
+        $data = json_decode(file_get_contents("php://input"));
+
+        if (!empty($data->token) && !empty($data->password)) {
+            $token = $data->token;
+            $new_password = $data->password;
+
+            // Find token
+            $query = "SELECT id, user_id, expires_at FROM password_resets WHERE token = ? AND expires_at > NOW()";
+            $stmt = $this->conn->prepare($query);
+            $stmt->bind_param("s", $token);
+            $stmt->execute();
+            $result = $stmt->get_result();
+
+            if ($result->num_rows == 1) {
+                $reset_request = $result->fetch_assoc();
+                $user_id = $reset_request['user_id'];
+                $reset_id = $reset_request['id'];
+                $stmt->close();
+
+                // Hash new password
+                $password_hash = password_hash($new_password, PASSWORD_BCRYPT);
+
+                // Update user's password
+                $update_query = "UPDATE users SET password = ? WHERE id = ?";
+                $update_stmt = $this->conn->prepare($update_query);
+                $update_stmt->bind_param("si", $password_hash, $user_id);
+
+                if($update_stmt->execute()){
+                    $update_stmt->close();
+
+                    // Delete the token
+                    $delete_query = "DELETE FROM password_resets WHERE id = ?";
+                    $delete_stmt = $this->conn->prepare($delete_query);
+                    $delete_stmt->bind_param("i", $reset_id);
+                    $delete_stmt->execute();
+                    $delete_stmt->close();
+
+                    http_response_code(200);
+                    echo json_encode(["message" => "Password has been reset successfully."]);
+
+                } else {
+                    http_response_code(500);
+                    echo json_encode(["message" => "Failed to update password."]);
+                }
+            } else {
+                http_response_code(400);
+                echo json_encode(["message" => "Invalid or expired token."]);
+            }
+        } else {
+            http_response_code(400);
+            echo json_encode(["message" => "Token and new password are required."]);
+        }
     }
 }
+?>

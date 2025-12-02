@@ -1,60 +1,79 @@
 <?php
+header("Content-Type: application/json");
 
+require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../controllers/userController.php';
 require_once __DIR__ . '/../controllers/authController.php';
+require_once __DIR__ . '/../middlewares/authMiddleware.php';
 
-$rawUri  = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
-$method  = $_SERVER['REQUEST_METHOD'];
+$request_uri = $_SERVER['REQUEST_URI'];
+$request_method = $_SERVER['REQUEST_METHOD'];
+$path = parse_url($request_uri, PHP_URL_PATH);
+$path = str_replace('/spendCo', '', $path); // Adjust this if your project is in a different subfolder
 
-$scriptName = $_SERVER['SCRIPT_NAME'];
-$basePath   = rtrim(str_replace('\\', '/', dirname($scriptName)), '/');
+$database = new Database();
+$db = $database->getConnection();
 
-$uri = $rawUri;
-if ($basePath !== '' && $basePath !== '/') {
-    if (strpos($uri, $basePath) === 0) {
-        $uri = substr($uri, strlen($basePath));
-    }
+// Basic router
+switch ($path) {
+    // User routes
+    case '/api/users/register':
+        if ($request_method == 'POST') {
+            $controller = new UserController($db);
+            $controller->register();
+        }
+        break;
+
+    // Auth routes
+    case '/api/auth/login':
+        if ($request_method == 'POST') {
+            $controller = new AuthController($db);
+            $controller->login();
+        }
+        break;
+
+    case '/api/auth/logout':
+        if ($request_method == 'POST') {
+            $middleware = new AuthMiddleware($db);
+            $user = $middleware->handle(); // Returns user data or exits with 401
+            $controller = new AuthController($db);
+            $controller->logout($user);
+        }
+        break;
+
+    case '/api/email/verify':
+        if ($request_method == 'POST') {
+            $controller = new AuthController($db);
+            $controller->verifyEmail();
+        }
+        break;
+        
+    case '/api/email/resend':
+        if ($request_method == 'POST') {
+            $middleware = new AuthMiddleware($db);
+            $user = $middleware->handle(); // Returns user data or exits with 401
+            $controller = new AuthController($db);
+            $controller->resendVerificationEmail($user);
+        }
+        break;
+
+    case '/api/auth/forgot-password':
+        if ($request_method == 'POST') {
+            $controller = new AuthController($db);
+            $controller->forgotPassword();
+        }
+        break;
+
+    case '/api/auth/reset-password':
+        if ($request_method == 'POST') {
+            $controller = new AuthController($db);
+            $controller->resetPassword();
+        }
+        break;
+
+    default:
+        http_response_code(404);
+        echo json_encode(["message" => "Endpoint not found."]);
+        break;
 }
-
-if (strpos($uri, '/index.php') === 0) {
-    $uri = substr($uri, strlen('/index.php'));
-}
-
-if ($uri === '') {
-    $uri = '/';
-}
-
-header('Content-Type: application/json');
-
-if ($uri === '/api/users' && $method === 'GET') {
-    UserController::index();
-    exit;
-}
-
-if ($uri === '/api/users' && $method === 'POST') {
-    UserController::register();
-    exit;
-}
-
-if ($uri === '/api/auth/login' && $method === 'POST') {
-    AuthController::login();
-    exit;
-}
-
-if ($uri === '/api/auth/logout' && $method === 'POST') {
-    AuthController::logout();
-    exit;
-}
-
-if ($uri === '/api/auth/tokens' && $method === 'GET') {
-    AuthController::tokens();
-    exit;
-}
-
-if ($uri === '/api/user/nickname' && $method === 'PUT') {
-    UserController::updateNickname();
-    exit;
-}
-
-http_response_code(404);
-echo json_encode(['error' => 'Not found']);
+?>
