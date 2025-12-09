@@ -1,16 +1,18 @@
-import { getToken } from "../tokenStorage";
+const BASE_URL = "http://192.168.100.9/spendCo";
 
-const API_BASE_URL = "http://192.168.100.9/klek/index.php";
+let authToken: string | null = null;
 
-type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+export function setAuthToken(token: string | null) {
+  authToken = token;
+}
 
 type RequestOptions = {
-  method?: HttpMethod;
-  body?: unknown;
+  method?: string;
+  body?: any;
   auth?: boolean;
 };
 
-export async function apiRequest<T = unknown>(
+export async function apiRequest<T>(
   path: string,
   options: RequestOptions = {}
 ): Promise<T> {
@@ -18,28 +20,38 @@ export async function apiRequest<T = unknown>(
 
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
+    Accept: "application/json",
   };
 
-  if (auth) {
-    const token = await getToken();
-    if (token) {
-      headers.Authorization = `Bearer ${token}`;
-    }
+  if (auth && authToken) {
+    headers.Authorization = `Bearer ${authToken}`;
   }
 
-  const res = await fetch(`${API_BASE_URL}${path}`, {
+  const res = await fetch(`${BASE_URL}${path}`, {
     method,
     headers,
     body: body ? JSON.stringify(body) : undefined,
   });
 
   const text = await res.text();
-  const data = text ? JSON.parse(text) : null;
 
-  if (!res.ok) {
-    const message = data?.error || "Request failed";
-    throw new Error(message);
+  let json: any = null;
+  if (text) {
+    try {
+      json = JSON.parse(text);
+    } catch {
+      json = null;
+    }
   }
 
-  return data as T;
+  if (!res.ok) {
+    const msg = json?.message || text || "Request failed";
+    throw new Error(msg);
+  }
+
+  if (json === null) {
+    return {} as T;
+  }
+
+  return json as T;
 }

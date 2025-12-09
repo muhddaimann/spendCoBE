@@ -92,18 +92,12 @@ spendco_prod
 │ ├─ POST   /api/auth/forgot-password  – Request reset link (email), create token if user exists
 │ └─ POST   /api/auth/reset-password   – Submit token + new password, verify & update
 │
-├─ budgets
-│ ├─ GET    /api/budgets/summary       – Get current month summary (budget, spent, remaining, status)
-│ ├─ GET    /api/budgets               – List budgets by month (filters: year, month)
-│ ├─ GET    /api/budgets/{id}          – Get a single budget with category breakdown
-│ ├─ POST   /api/budgets               – Create/update month budget (year, month, label, total_amount)
-│ └─ PATCH  /api/budgets/{id}          – Adjust label or total_amount
-│
-├─ budget_categories
-│ ├─ GET    /api/budgets/{id}/categories      – List categories for a budget
-│ ├─ POST   /api/budgets/{id}/categories      – Add categories (Food, Transport, Bills, Fun, etc.)
-│ ├─ PATCH  /api/budget-categories/{id}       – Update label or planned_amount
-│ └─ DELETE /api/budget-categories/{id}       – Remove category from a budget
+├─ categories
+│ ├─ GET    /api/categories                   – List categories (global + user-specific, only active)
+│ ├─ GET    /api/categories/{id}              – Single category details (label, type, archived, usage count)
+│ ├─ POST   /api/categories                   – Create custom category (label, optional type)
+│ ├─ PATCH  /api/categories/{id}              – Update label, type, archived flag
+│ └─ DELETE /api/categories/{id}              – Soft-delete (archive) if needed
 │
 ├─ transactions
 │ ├─ GET    /api/transactions                 – List spend transactions (filters: date range, category, amount range)
@@ -113,37 +107,15 @@ spendco_prod
 │ ├─ PATCH  /api/transactions/{id}            – Edit transaction (amount, date, category, note)
 │ └─ DELETE /api/transactions/{id}            – Delete transaction
 │
-├─ recurring_rules
-│ ├─ GET    /api/recurring-rules              – List recurring spend rules (e.g. Netflix, rent)
-│ ├─ POST   /api/recurring-rules              – Create rule (label, amount, cadence, next_date, category_id)
-│ ├─ PATCH  /api/recurring-rules/{id}         – Update rule (amount, schedule, category)
-│ └─ DELETE /api/recurring-rules/{id}         – Remove rule (no more auto-suggestions)
-│
-├─ insights
-│ ├─ GET    /api/insights/overview            – High-level overview (top categories, burn rate, forecast)
-│ ├─ GET    /api/insights/monthly             – Month-over-month comparison (last 6 months)
-│ └─ GET    /api/insights/warnings            – “Close to limit” / “unusual spike” flags
-│
-├─ activities
-│ ├─ GET    /api/activities                   – List activity timeline (filters: month, type: budget/transaction)
-│ └─ POST   /api/activities                   – Internal log entry (budget created, transaction added, etc.)
-│
-├─ notifications
-│ ├─ GET    /api/notifications                – List notifications for current user
-│ ├─ PATCH  /api/notifications/{id}/read      – Mark single notification as read
-│ ├─ PATCH  /api/notifications/read-all       – Mark all as read
-│ └─ POST   /api/notifications                – Internal create notification (budget hit, spike in spend, etc.)
-│
 └─ tables/
    ├─ users.sql                   – users table definition
    ├─ email_verifications.sql     – email verification tokens
    ├─ auth_tokens.sql             – auth session tokens
    ├─ password_resets.sql         – reset tokens (user_id, token, expires_at, used_at)
-   ├─ budgets.sql                 – monthly budgets per user
-   ├─ budget_categories.sql       – per-budget category breakdown
-   ├─ transactions.sql            – individual spending records
-   ├─ recurring_rules.sql         – recurring spend templates
-   ├─ activities.sql              – activity log entries
-   └─ notifications.sql           – stored notifications
+   ├─ categories.sql              – spending categories (global + user-specific)
+   ├─ transactions.sql            – all spending records
+
+
+   └─ ..
 
 ```

@@ -1,53 +1,70 @@
-import { apiRequest } from "./api";
+import { apiRequest, setAuthToken } from "./api";
+import type { User } from "./user";
 
-export type ApiUser = {
-  id: number;
-  username: string;
-  email: string | null;
-  nickname: string | null;
+export type LoginRequest = {
+  login: string;
+  password: string;
 };
 
 export type LoginResponse = {
   token: string;
-  expiresAt: number;
-  user: ApiUser;
+  user: User;
 };
 
-export async function apiLogin(username: string, password: string) {
-  return apiRequest<LoginResponse>("/api/auth/login", {
+export async function apiLogin(data: LoginRequest): Promise<LoginResponse> {
+  const res = await apiRequest<LoginResponse>("/api/auth/login", {
     method: "POST",
-    body: { username, password },
+    body: data,
   });
+  setAuthToken(res.token);
+  return res;
 }
 
-export async function apiLogout() {
-  return apiRequest<{ status: string }>("/api/auth/logout", {
+export async function apiLogout(): Promise<{ message: string }> {
+  const res = await apiRequest<{ message: string }>("/api/auth/logout", {
+    method: "POST",
+    auth: true,
+  });
+  setAuthToken(null);
+  return res;
+}
+
+export async function apiVerifyEmail(token: string): Promise<{ message: string }> {
+  return apiRequest<{ message: string }>(`/api/email/verify?token=${encodeURIComponent(token)}`);
+}
+
+export async function apiResendVerificationEmail(): Promise<{ message: string }> {
+  return apiRequest<{ message: string }>("/api/email/resend", {
     method: "POST",
     auth: true,
   });
 }
 
-export type RegisterResponse = {
-  id: number;
-  username: string;
-  email: string | null;
+export type ForgotPasswordRequest = {
+  email: string;
 };
 
-export async function apiRegister(
-  username: string,
-  email: string,
-  password: string
-) {
-  return apiRequest<RegisterResponse>("/api/users", {
+export async function apiForgotPassword(
+  data: ForgotPasswordRequest
+): Promise<{ message: string }> {
+  return apiRequest<{ message: string }>("/api/auth/forgot-password", {
     method: "POST",
-    body: { username, email, password },
+    body: data,
   });
 }
 
-export async function apiUpdateNickname(nickname: string) {
-  return apiRequest<{ message: string; user: ApiUser }>("/api/user/nickname", {
-    method: "PUT",
-    body: { nickname },
-    auth: true,
+export type ResetPasswordRequest = {
+  token: string;
+  email: string;
+  password: string;
+  password_confirmation: string;
+};
+
+export async function apiResetPassword(
+  data: ResetPasswordRequest
+): Promise<{ message: string }> {
+  return apiRequest<{ message: string }>("/api/auth/reset-password", {
+    method: "POST",
+    body: data,
   });
 }
